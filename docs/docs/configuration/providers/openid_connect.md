@@ -149,6 +149,75 @@ Then you can start the oauth2-proxy with `./oauth2-proxy --config /etc/example.c
 
 Instead of a client secret, oauth2-proxy can authenticate at the token endpoint
 with a JWT sent as the `client_assertion` parameter, as described in
-[RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523), using
-`--client-assertion-file`. See [Keycloak OIDC](keycloak_oidc.md#usage) for a
-worked example using a Kubernetes projected service account token.
+[RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523). There are two ways to
+provide that JWT, and they suit different identity providers:
+
+| Option | Where the JWT comes from | Use when |
+| --- | --- | --- |
+| `--client-assertion-file` | signed by something else and read from file | the provider accepts assertions issued by a third party, such as Keycloak federated client authentication with a Kubernetes projected service account token |
+| `--private-key-jwt-key-file` | signed by oauth2-proxy itself | the provider requires the assertion be signed by a key registered to the client, which is the `private_key_jwt` method of [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication) |
+
+See [Keycloak OIDC](keycloak_oidc.md#usage) for a worked example of the first.
+The rest of this section covers `private_key_jwt`.
+
+#### private_key_jwt
+
+With `private_key_jwt` you register a public key with the provider and oauth2-proxy
+holds the matching private key. A fresh assertion is signed for every token
+request, so no credential is ever stored by the provider and each assertion
+carries a unique `jti`.
+
+The signed assertion contains:
+
+| Claim | Value |
+| --- | --- |
+| `iss`, `sub` | `--client-id` |
+| `aud` | the token endpoint URL, or `--private-key-jwt-audience` when set |
+| `exp` | now plus `--private-key-jwt-expire` (default `5m`, at most `1h`) |
+| `iat`, `nbf` | the time the assertion was signed |
+| `jti` | a fresh random value for every request |
+
+The `kid` header is set when `--private-key-jwt-key-id` is given, which lets the
+provider pick the right key when more than one is registered.
+
+Both RSA and ECDSA keys are supported. `--private-key-jwt-signing-algorithm`
+accepts `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `ES256`, `ES384`
+and `ES512`, and must match the type of the key. It defaults to `RS256`.
+
+This method is supported by the `oidc`, `keycloak-oidc`, `adfs`, `gitlab` and
+`cidaas` providers. It is mutually exclusive with `--client-secret`,
+`--client-secret-file` and `--client-assertion-file`.
+
+##### Worked example with Okta
+
+1. Generate an RSA key pair and convert the public half to a JWK. Keep
+   `private.pem` for oauth2-proxy and give Okta only the public JWK.
+
+    ```bash
+    openssl genrsa -out private.pem 2048
+    openssl rsa -in private.pem -pubout -out public.pem
+    ```
+
+2. In the Okta admin console, open your app under **Applications**, then
+   **General** -> **Client Credentials** -> **Edit**
+   * **Client authentication** 'Public key / Private key'
+   * **Public keys** select **Add key**, paste the public JWK, and save
+   * Note the **Key ID** Okta assigns, which becomes `--private-key-jwt-key-id`
+   * No client secret is generated, so `--client-secret` can be dropped
+
+3. Start oauth2-proxy against the key:
+
+    ```
+    --provider=oidc
+    --oidc-issuer-url=https://<your-okta-domain>/oauth2/<authorization-server-id>
+    --client-id=<your client's id>
+    --private-key-jwt-key-file=/etc/oauth2-proxy/private.pem
+    --private-key-jwt-key-id=<key id from Okta>
+    ```
+
+:::note
+Okta rejects an assertion whose `jti` it has already seen, and any assertion
+expiring more than an hour in the future. oauth2-proxy signs a fresh assertion
+with a new `jti` for every token request, and `--private-key-jwt-expire` is
+capped at `1h`, so both constraints are satisfied by default.
+:::

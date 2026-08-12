@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	. "github.com/onsi/ginkgo/v2"
@@ -203,6 +204,145 @@ var _ = Describe("Providers", func() {
 		It("rejects an unreadable file", func() {
 			Expect(validate(assertionProvider(options.OIDCProvider, "/does/not/exist"))).To(ConsistOf(
 				"could not read client assertion file: /does/not/exist",
+			))
+		})
+	})
+
+	Context("with private_key_jwt", func() {
+		var keyFile string
+
+		BeforeEach(func() {
+			keyFile = filepath.Join(GinkgoT().TempDir(), "key.pem")
+			// Validation only checks the file is readable, the key itself is
+			// parsed when the provider is built.
+			Expect(os.WriteFile(keyFile, []byte("key"), 0600)).To(Succeed())
+		})
+
+		privateKeyJWTProvider := func(providerType options.ProviderType, privateKeyJWT options.PrivateKeyJWTOptions) options.Provider {
+			return options.Provider{
+				ID:            "ProviderIDPrivateKeyJWT",
+				Type:          providerType,
+				ClientID:      "ClientID",
+				PrivateKeyJWT: privateKeyJWT,
+			}
+		}
+
+		validate := func(provider options.Provider) []string {
+			return validateProviders(&options.Options{Providers: options.Providers{provider}})
+		}
+
+		It("does not require a client secret", func() {
+			Expect(validate(privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{
+				KeyFile: keyFile,
+			}))).To(BeEmpty())
+		})
+
+		It("accepts an inline key", func() {
+			Expect(validate(privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{
+				Key: "inline-key",
+			}))).To(BeEmpty())
+		})
+
+		It("is accepted by every OIDC based provider", func() {
+			for _, providerType := range []options.ProviderType{
+				options.OIDCProvider,
+				options.KeycloakOIDCProvider,
+				options.ADFSProvider,
+				options.GitLabProvider,
+				options.CidaasProvider,
+			} {
+				Expect(validate(privateKeyJWTProvider(providerType, options.PrivateKeyJWTOptions{
+					KeyFile: keyFile,
+				}))).To(BeEmpty(), string(providerType))
+			}
+		})
+
+		It("rejects unsupported providers", func() {
+			for _, providerType := range []options.ProviderType{
+				options.MicrosoftEntraIDProvider,
+				options.GoogleProvider,
+				options.GitHubProvider,
+			} {
+				Expect(validate(privateKeyJWTProvider(providerType, options.PrivateKeyJWTOptions{
+					KeyFile: keyFile,
+				}))).To(ConsistOf(
+					fmt.Sprintf("provider ProviderIDPrivateKeyJWT: private-key-jwt is not supported by the %q provider", providerType),
+				), string(providerType))
+			}
+		})
+
+		It("rejects a client secret set alongside it", func() {
+			provider := privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{KeyFile: keyFile})
+			provider.ClientSecret = "ClientSecret"
+
+			Expect(validate(provider)).To(ConsistOf(
+				"provider ProviderIDPrivateKeyJWT: private-key-jwt is mutually exclusive with client-secret and client-secret-file",
+			))
+		})
+
+		It("rejects a client assertion file set alongside it", func() {
+			provider := privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{KeyFile: keyFile})
+			provider.ClientAssertionFile = keyFile
+
+			Expect(validate(provider)).To(ConsistOf(
+				"provider ProviderIDPrivateKeyJWT: private-key-jwt is mutually exclusive with client-assertion-file",
+			))
+		})
+
+		It("rejects both a key and a key file", func() {
+			Expect(validate(privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{
+				Key:     "inline-key",
+				KeyFile: keyFile,
+			}))).To(ConsistOf(
+				"provider ProviderIDPrivateKeyJWT: private-key-jwt-key is mutually exclusive with private-key-jwt-key-file",
+			))
+		})
+
+		It("rejects an unreadable key file", func() {
+			Expect(validate(privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{
+				KeyFile: "/does/not/exist",
+			}))).To(ConsistOf(
+				"could not read private key file: /does/not/exist",
+			))
+		})
+
+		It("accepts every supported signing algorithm", func() {
+			for _, algorithm := range []string{
+				"RS256", "RS384", "RS512",
+				"PS256", "PS384", "PS512",
+				"ES256", "ES384", "ES512",
+			} {
+				Expect(validate(privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{
+					KeyFile:          keyFile,
+					SigningAlgorithm: algorithm,
+				}))).To(BeEmpty(), algorithm)
+			}
+		})
+
+		It("rejects an unsupported signing algorithm", func() {
+			Expect(validate(privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{
+				KeyFile:          keyFile,
+				SigningAlgorithm: "HS256",
+			}))).To(ConsistOf(
+				`provider ProviderIDPrivateKeyJWT has invalid private-key-jwt-signing-algorithm "HS256"`,
+			))
+		})
+
+		It("rejects an assertion lifetime longer than an hour", func() {
+			Expect(validate(privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{
+				KeyFile: keyFile,
+				Expire:  2 * time.Hour,
+			}))).To(ConsistOf(
+				"provider ProviderIDPrivateKeyJWT: private-key-jwt-expire must not exceed 1h0m0s",
+			))
+		})
+
+		It("rejects a negative assertion lifetime", func() {
+			Expect(validate(privateKeyJWTProvider(options.OIDCProvider, options.PrivateKeyJWTOptions{
+				KeyFile: keyFile,
+				Expire:  -time.Minute,
+			}))).To(ConsistOf(
+				"provider ProviderIDPrivateKeyJWT: private-key-jwt-expire must be positive",
 			))
 		})
 	})

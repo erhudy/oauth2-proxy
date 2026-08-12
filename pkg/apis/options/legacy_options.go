@@ -507,6 +507,13 @@ type LegacyProvider struct {
 	ClientSecretFile    string `flag:"client-secret-file" cfg:"client_secret_file"`
 	ClientAssertionFile string `flag:"client-assertion-file" cfg:"client_assertion_file"`
 
+	PrivateKeyJWTKey              string        `flag:"private-key-jwt-key" cfg:"private_key_jwt_key"`
+	PrivateKeyJWTKeyFile          string        `flag:"private-key-jwt-key-file" cfg:"private_key_jwt_key_file"`
+	PrivateKeyJWTSigningAlgorithm string        `flag:"private-key-jwt-signing-algorithm" cfg:"private_key_jwt_signing_algorithm"`
+	PrivateKeyJWTKeyID            string        `flag:"private-key-jwt-key-id" cfg:"private_key_jwt_key_id"`
+	PrivateKeyJWTExpire           time.Duration `flag:"private-key-jwt-expire" cfg:"private_key_jwt_expire"`
+	PrivateKeyJWTAudience         string        `flag:"private-key-jwt-audience" cfg:"private_key_jwt_audience"`
+
 	KeycloakGroups                         []string `flag:"keycloak-group" cfg:"keycloak_groups"`
 	AzureTenant                            string   `flag:"azure-tenant" cfg:"azure_tenant"`
 	AzureGraphGroupField                   string   `flag:"azure-graph-group-field" cfg:"azure_graph_group_field"`
@@ -594,6 +601,13 @@ func legacyProviderFlagSet() *pflag.FlagSet {
 	flagSet.String("client-secret", "", "the OAuth Client Secret")
 	flagSet.String("client-secret-file", "", "the file with OAuth Client Secret")
 	flagSet.String("client-assertion-file", "", "the file containing a JWT client assertion (RFC 7523) for token endpoint authentication, used instead of a client secret")
+
+	flagSet.String("private-key-jwt-key", "", "private key in PEM format used to sign the JWT client assertion for the private_key_jwt authentication method, used instead of a client secret")
+	flagSet.String("private-key-jwt-key-file", "", "path to the private key file in PEM format used to sign the JWT client assertion for the private_key_jwt authentication method, used instead of a client secret")
+	flagSet.String("private-key-jwt-signing-algorithm", "", "the algorithm used to sign the JWT client assertion; one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 (default \"RS256\")")
+	flagSet.String("private-key-jwt-key-id", "", "the key id set as the \"kid\" header of the JWT client assertion")
+	flagSet.Duration("private-key-jwt-expire", 0, "the lifetime of the signed JWT client assertion, at most 1h (default 5m)")
+	flagSet.String("private-key-jwt-audience", "", "overrides the \"aud\" claim of the JWT client assertion, which defaults to the token endpoint URL")
 
 	flagSet.String("provider", "google", "OAuth provider")
 	flagSet.String("provider-display-name", "", "Provider display name")
@@ -699,10 +713,18 @@ func (l *LegacyProvider) convert() (Providers, error) {
 	providers := make(Providers, 0, 1)
 
 	provider := Provider{
-		ClientID:                 l.ClientID,
-		ClientSecret:             l.ClientSecret,
-		ClientSecretFile:         l.ClientSecretFile,
-		ClientAssertionFile:      l.ClientAssertionFile,
+		ClientID:            l.ClientID,
+		ClientSecret:        l.ClientSecret,
+		ClientSecretFile:    l.ClientSecretFile,
+		ClientAssertionFile: l.ClientAssertionFile,
+		PrivateKeyJWT: PrivateKeyJWTOptions{
+			Key:              l.PrivateKeyJWTKey,
+			KeyFile:          l.PrivateKeyJWTKeyFile,
+			SigningAlgorithm: l.PrivateKeyJWTSigningAlgorithm,
+			KeyID:            l.PrivateKeyJWTKeyID,
+			Expire:           l.PrivateKeyJWTExpire,
+			Audience:         l.PrivateKeyJWTAudience,
+		},
 		Type:                     ProviderType(l.ProviderType),
 		CAFiles:                  l.ProviderCAFiles,
 		UseSystemTrustStore:      &l.UseSystemTrustStore,

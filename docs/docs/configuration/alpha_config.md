@@ -553,6 +553,26 @@ character.
 | `extraAudiences` | _[]string_ | ExtraAudiences is a list of additional audiences that are allowed<br/>to pass verification in addition to the client id. |
 | `enabledSigningAlgs` | _[]string_ | EnabledSigningAlgs is a list of allowed JWT signing algorithms.<br/>When discovery is enabled, the effective set is the intersection<br/>between this list and the provider's discovered supported algorithms.<br/>By default `RS256` is used if nothing has been discovered or specified. |
 
+### PrivateKeyJWTOptions
+
+(**Appears on:** [Provider](#provider))
+
+PrivateKeyJWTOptions holds the configuration for the private_key_jwt client
+authentication method, where OAuth2 Proxy signs a JWT client assertion
+(RFC 7523) with its own private key instead of presenting a client secret.
+
+A fresh assertion is signed for every token request, so each one carries a
+unique jti and is only ever used once.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `key` | _string_ | Key is a private key in PEM format used to sign the client assertion.<br/>Mutually exclusive with KeyFile. |
+| `keyFile` | _string_ | KeyFile is a path to a private key file in PEM format used to sign the<br/>client assertion. Mutually exclusive with Key. |
+| `signingAlgorithm` | _string_ | SigningAlgorithm is the JWS algorithm used to sign the client assertion.<br/>Supported values are RS256, RS384, RS512, PS256, PS384, PS512, ES256,<br/>ES384 and ES512. It must match the type of the configured key.<br/>Defaults to 'RS256'. |
+| `keyID` | _string_ | KeyID is set as the 'kid' header of the client assertion, allowing the<br/>provider to select the right key when more than one is registered.<br/>If unset, no 'kid' header is added. |
+| `expire` | _duration_ | Expire is the lifetime of the signed client assertion.<br/>Defaults to '5m' and may not exceed '1h'. |
+| `audience` | _string_ | Audience overrides the 'aud' claim of the client assertion, which<br/>defaults to the token endpoint URL. Providers that expect their issuer<br/>URL instead can set it here. |
+
 ### Provider
 
 (**Appears on:** [Providers](#providers))
@@ -565,6 +585,7 @@ Provider holds all configuration for a single provider
 | `clientSecret` | _string_ | ClientSecret is the OAuth Client Secret that is defined in the provider<br/>This value is required for all providers. |
 | `clientSecretFile` | _string_ | ClientSecretFile is the name of the file<br/>containing the OAuth Client Secret, it will be used if ClientSecret is not set. |
 | `clientAssertionFile` | _string_ | ClientAssertionFile is the path to a JWT client assertion (RFC 7523) used<br/>at the token endpoint instead of a client secret. It is re-read on every<br/>token request, so it can hold a credential rotated in place. It is<br/>mutually exclusive with ClientSecret and ClientSecretFile. |
+| `privateKeyJWT` | _[PrivateKeyJWTOptions](#privatekeyjwtoptions)_ | PrivateKeyJWT configures the private_key_jwt client authentication method,<br/>where OAuth2 Proxy signs the JWT client assertion (RFC 7523) itself with a<br/>private key whose public half is registered with the provider. It is<br/>mutually exclusive with ClientSecret, ClientSecretFile and<br/>ClientAssertionFile. |
 | `keycloakConfig` | _[KeycloakOptions](#keycloakoptions)_ | KeycloakConfig holds all configurations for Keycloak provider. |
 | `azureConfig` | _[AzureOptions](#azureoptions)_ | AzureConfig holds all configurations for Azure provider. |
 | `microsoftEntraIDConfig` | _[MicrosoftEntraIDOptions](#microsoftentraidoptions)_ | MicrosoftEntraIDConfig holds all configurations for Entra ID provider. |

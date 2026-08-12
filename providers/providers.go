@@ -146,6 +146,17 @@ func newProviderDataFromConfig(providerConfig options.Provider) (*ProviderData, 
 		return nil, k8serrors.NewAggregate(errs)
 	}
 
+	// Build the client assertion signer once the redeem URL is known, as it is
+	// the default audience of the assertion. Parsing the key here means a bad
+	// key or a mismatched algorithm fails at startup rather than at first login.
+	if providerConfig.PrivateKeyJWT.IsEnabled() {
+		signer, err := newPrivateKeyJWTSigner(providerConfig.ClientID, p.RedeemURL.String(), providerConfig.PrivateKeyJWT)
+		if err != nil {
+			return nil, fmt.Errorf("error building private key JWT signer: %v", err)
+		}
+		p.PrivateKeyJWTSigner = signer
+	}
+
 	// Make the OIDC options available to all providers that support it
 	p.AllowUnverifiedEmail = ptr.Deref(providerConfig.OIDCConfig.InsecureAllowUnverifiedEmail, options.DefaultInsecureAllowUnverifiedEmail)
 	p.EmailClaim = providerConfig.OIDCConfig.EmailClaim

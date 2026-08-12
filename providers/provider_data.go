@@ -38,6 +38,9 @@ type ProviderData struct {
 	ClientSecretFile  string
 	// ClientAssertionFile contains a JWT client assertion for token requests.
 	ClientAssertionFile string
+	// PrivateKeyJWTSigner signs the JWT client assertion sent with token
+	// requests when the private_key_jwt authentication method is configured.
+	PrivateKeyJWTSigner *privateKeyJWTSigner
 	Scope               string
 	// The response mode requested from the provider or empty for default ("query")
 	AuthRequestResponseMode string

@@ -69,6 +69,7 @@ func validateProvider(provider options.Provider, providerIDs map[string]struct{}
 	}
 
 	msgs = append(msgs, validateClientAssertion(provider)...)
+	msgs = append(msgs, validatePrivateKeyJWT(provider)...)
 
 	if provider.Type == "google" {
 		msgs = append(msgs, validateGoogleConfig(provider)...)
@@ -101,6 +102,10 @@ func validateOIDCSigningAlgorithms(provider options.Provider) []string {
 // or it can be omitted in favor of JWT token to authenticate oAuth client
 func providerRequiresClientSecret(provider options.Provider) bool {
 	if provider.ClientAssertionFile != "" {
+		return false
+	}
+
+	if provider.PrivateKeyJWT.IsEnabled() {
 		return false
 	}
 
@@ -141,6 +146,65 @@ func validateClientAssertion(provider options.Provider) []string {
 
 	if _, err := os.Stat(provider.ClientAssertionFile); err != nil { // #nosec G304
 		msgs = append(msgs, "could not read client assertion file: "+provider.ClientAssertionFile)
+	}
+
+	return msgs
+}
+
+// privateKeyJWTSupportedProviders sign their token requests through the OIDC
+// token request implementation, which is where the client assertion is applied.
+var privateKeyJWTSupportedProviders = map[options.ProviderType]struct{}{
+	options.OIDCProvider:         {},
+	options.KeycloakOIDCProvider: {},
+	options.ADFSProvider:         {},
+	options.GitLabProvider:       {},
+	options.CidaasProvider:       {},
+}
+
+// validatePrivateKeyJWT checks private_key_jwt client authentication settings.
+func validatePrivateKeyJWT(provider options.Provider) []string {
+	privateKeyJWT := provider.PrivateKeyJWT
+	if !privateKeyJWT.IsEnabled() {
+		return nil
+	}
+
+	msgs := []string{}
+
+	if _, ok := privateKeyJWTSupportedProviders[provider.Type]; !ok {
+		msgs = append(msgs, fmt.Sprintf("provider %s: private-key-jwt is not supported by the %q provider", provider.ID, provider.Type))
+	}
+
+	if provider.ClientSecret != "" || provider.ClientSecretFile != "" {
+		msgs = append(msgs, fmt.Sprintf("provider %s: private-key-jwt is mutually exclusive with client-secret and client-secret-file", provider.ID))
+	}
+
+	if provider.ClientAssertionFile != "" {
+		msgs = append(msgs, fmt.Sprintf("provider %s: private-key-jwt is mutually exclusive with client-assertion-file", provider.ID))
+	}
+
+	if privateKeyJWT.Key != "" && privateKeyJWT.KeyFile != "" {
+		msgs = append(msgs, fmt.Sprintf("provider %s: private-key-jwt-key is mutually exclusive with private-key-jwt-key-file", provider.ID))
+	}
+
+	if privateKeyJWT.KeyFile != "" {
+		if _, err := os.ReadFile(privateKeyJWT.KeyFile); err != nil { // #nosec G304
+			msgs = append(msgs, "could not read private key file: "+privateKeyJWT.KeyFile)
+		}
+	}
+
+	if algorithm := privateKeyJWT.SigningAlgorithm; algorithm != "" {
+		if _, ok := options.PrivateKeyJWTSigningAlgorithms[algorithm]; !ok {
+			msgs = append(msgs, fmt.Sprintf("provider %s has invalid private-key-jwt-signing-algorithm %q", provider.ID, algorithm))
+		}
+	}
+
+	// Providers reject long lived client assertions, so catch an unusable
+	// lifetime here rather than on every token request.
+	if privateKeyJWT.Expire < 0 {
+		msgs = append(msgs, fmt.Sprintf("provider %s: private-key-jwt-expire must be positive", provider.ID))
+	}
+	if privateKeyJWT.Expire > options.MaxPrivateKeyJWTExpire {
+		msgs = append(msgs, fmt.Sprintf("provider %s: private-key-jwt-expire must not exceed %s", provider.ID, options.MaxPrivateKeyJWTExpire))
 	}
 
 	return msgs

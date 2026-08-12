@@ -1,6 +1,10 @@
 package options
 
-import "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
+import (
+	"time"
+
+	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/util/ptr"
+)
 
 const (
 	// OIDCEmailClaim is the generic email claim used by the OIDC provider.
@@ -48,10 +52,44 @@ const (
 	// DefaultUseSystemTrustStore is the default value
 	// for Provider.UseSystemTrustStore
 	DefaultUseSystemTrustStore bool = false
+
+	// DefaultPrivateKeyJWTSigningAlgorithm is the default value
+	// for PrivateKeyJWTOptions.SigningAlgorithm
+	DefaultPrivateKeyJWTSigningAlgorithm string = "RS256"
+
+	// DefaultPrivateKeyJWTExpire is the default value
+	// for PrivateKeyJWTOptions.Expire
+	DefaultPrivateKeyJWTExpire time.Duration = 5 * time.Minute
+
+	// MaxPrivateKeyJWTExpire is the longest assertion lifetime accepted.
+	// Providers reject long lived client assertions, Okta for instance fails
+	// any assertion expiring more than an hour in the future.
+	MaxPrivateKeyJWTExpire time.Duration = time.Hour
 )
 
 // OIDCAudienceClaims is the generic audience claim list used by the OIDC provider.
 var OIDCAudienceClaims = []string{"aud"}
+
+// Private key types accepted for signing private_key_jwt client assertions.
+const (
+	PrivateKeyTypeRSA   string = "RSA"
+	PrivateKeyTypeECDSA string = "ECDSA"
+)
+
+// PrivateKeyJWTSigningAlgorithms maps each JWS algorithm supported for signing
+// private_key_jwt client assertions to the private key type it requires.
+var PrivateKeyJWTSigningAlgorithms = map[string]string{
+	DefaultPrivateKeyJWTSigningAlgorithm: PrivateKeyTypeRSA,
+
+	"RS384": PrivateKeyTypeRSA,
+	"RS512": PrivateKeyTypeRSA,
+	"PS256": PrivateKeyTypeRSA,
+	"PS384": PrivateKeyTypeRSA,
+	"PS512": PrivateKeyTypeRSA,
+	"ES256": PrivateKeyTypeECDSA,
+	"ES384": PrivateKeyTypeECDSA,
+	"ES512": PrivateKeyTypeECDSA,
+}
 
 // The provider can be selected using the `provider` configuration value, or
 // set in the [`providers` array using
@@ -76,6 +114,12 @@ type Provider struct {
 	// token request, so it can hold a credential rotated in place. It is
 	// mutually exclusive with ClientSecret and ClientSecretFile.
 	ClientAssertionFile string `yaml:"clientAssertionFile,omitempty"`
+	// PrivateKeyJWT configures the private_key_jwt client authentication method,
+	// where OAuth2 Proxy signs the JWT client assertion (RFC 7523) itself with a
+	// private key whose public half is registered with the provider. It is
+	// mutually exclusive with ClientSecret, ClientSecretFile and
+	// ClientAssertionFile.
+	PrivateKeyJWT PrivateKeyJWTOptions `yaml:"privateKeyJWT,omitempty"`
 
 	// KeycloakConfig holds all configurations for Keycloak provider.
 	KeycloakConfig KeycloakOptions `yaml:"keycloakConfig,omitempty"`
@@ -342,6 +386,56 @@ type LoginGovOptions struct {
 	PubJWKURL string `yaml:"pubjwkURL,omitempty"`
 }
 
+// PrivateKeyJWTOptions holds the configuration for the private_key_jwt client
+// authentication method, where OAuth2 Proxy signs a JWT client assertion
+// (RFC 7523) with its own private key instead of presenting a client secret.
+//
+// A fresh assertion is signed for every token request, so each one carries a
+// unique jti and is only ever used once.
+type PrivateKeyJWTOptions struct {
+	// Key is a private key in PEM format used to sign the client assertion.
+	// Mutually exclusive with KeyFile.
+	Key string `yaml:"key,omitempty"`
+	// KeyFile is a path to a private key file in PEM format used to sign the
+	// client assertion. Mutually exclusive with Key.
+	KeyFile string `yaml:"keyFile,omitempty"`
+	// SigningAlgorithm is the JWS algorithm used to sign the client assertion.
+	// Supported values are RS256, RS384, RS512, PS256, PS384, PS512, ES256,
+	// ES384 and ES512. It must match the type of the configured key.
+	// Defaults to 'RS256'.
+	SigningAlgorithm string `yaml:"signingAlgorithm,omitempty"`
+	// KeyID is set as the 'kid' header of the client assertion, allowing the
+	// provider to select the right key when more than one is registered.
+	// If unset, no 'kid' header is added.
+	KeyID string `yaml:"keyID,omitempty"`
+	// Expire is the lifetime of the signed client assertion.
+	// Defaults to '5m' and may not exceed '1h'.
+	Expire time.Duration `yaml:"expire,omitempty"`
+	// Audience overrides the 'aud' claim of the client assertion, which
+	// defaults to the token endpoint URL. Providers that expect their issuer
+	// URL instead can set it here.
+	Audience string `yaml:"audience,omitempty"`
+}
+
+// IsEnabled reports whether private_key_jwt client authentication is configured.
+func (p PrivateKeyJWTOptions) IsEnabled() bool {
+	return p.Key != "" || p.KeyFile != ""
+}
+
+// EnsureDefaults sets any default values for PrivateKeyJWTOptions fields.
+func (p *PrivateKeyJWTOptions) EnsureDefaults() {
+	if !p.IsEnabled() {
+		return
+	}
+
+	if p.SigningAlgorithm == "" {
+		p.SigningAlgorithm = DefaultPrivateKeyJWTSigningAlgorithm
+	}
+	if p.Expire == 0 {
+		p.Expire = DefaultPrivateKeyJWTExpire
+	}
+}
+
 // Legacy default providers configuration
 func providerDefaults() Providers {
 	providers := Providers{
@@ -385,6 +479,7 @@ func (p *Provider) EnsureDefaults() {
 	p.MicrosoftEntraIDConfig.EnsureDefaults()
 	p.ADFSConfig.EnsureDefaults()
 	p.GoogleConfig.EnsureDefaults()
+	p.PrivateKeyJWT.EnsureDefaults()
 }
 
 // EnsureDefaults sets any default values for OIDCOptions fields.

@@ -8,6 +8,9 @@
 
 ## Changes since v7.15.3
 
+- [#3483](https://github.com/oauth2-proxy/oauth2-proxy/pull/3483) feat: support JWT client assertion for OIDC and Keycloak provider
+- feat: support the `private_key_jwt` client authentication method, signing the JWT client assertion with a locally held RSA or ECDSA key (`--private-key-jwt-key`, `--private-key-jwt-key-file`)
+
 # V7.15.3
 
 ## Release Highlights
